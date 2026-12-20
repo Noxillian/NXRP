@@ -35,6 +35,7 @@ enum NXRP_SubCmd {
 	NXRP_SUB_VEHICLE,
 	NXRP_SUB_QUEST,
 	NXRP_SUB_INFO,
+	NXRP_SUB_TEST,
 
 	NXRP_SUB_ACCOUNT,
 	NXRP_SUB_GIVEALL,
@@ -57,6 +58,7 @@ static NXRP_SubCmd NXRP_ParseSubcmd( const char *s ) {
 	if ( !s || !s[0] )					return NXRP_SUB_UNKNOWN;
 	if ( !Q_stricmp( s, "spawn" ) )		return NXRP_SUB_SPAWN;
 	if ( !Q_stricmp( s, "info" ) )		return NXRP_SUB_INFO;
+	if ( !Q_stricmp( s, "test" ) )		return NXRP_SUB_TEST;
 	if ( !Q_stricmp( s, "skills" ) )	return NXRP_SUB_SKILLS;
 	if ( !Q_stricmp( s, "account" ) )	return NXRP_SUB_ACCOUNT;
 	if ( !Q_stricmp( s, "giveall" ) )	return NXRP_SUB_GIVEALL;
@@ -221,6 +223,8 @@ qboolean NXRP_HandleChatCommands( client_t *cl, const char *commandName, const c
 		return NXRP_cmd_check(cl, dispatchCursor);
 	case NXRP_SUB_INFO:
 		return NXRP_cmd_info( cl, dispatchCursor );
+	case NXRP_SUB_TEST:
+		return NXRP_cmd_test( cl, dispatchCursor );
 	case NXRP_SUB_ACCOUNT:
 		return NXRP_cmd_account( cl, dispatchCursor );
 	case NXRP_SUB_GIVEALL:

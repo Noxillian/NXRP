@@ -333,6 +333,122 @@ static bool NXRP_LoadMB2ClassValues(const char* className, std::vector<std::pair
 	return true;
 }
 
+static void NXRP_TestPrintText(client_t* cl, const std::string& text) {
+	const size_t maxLineChunk = 400;
+	size_t start = 0;
+	while (start < text.size()) {
+		const size_t end = text.find('\n', start);
+		std::string line = text.substr(start, end == std::string::npos ? std::string::npos : end - start);
+		if (!line.empty() && line[line.size() - 1] == '\r') {
+			line.erase(line.size() - 1);
+		}
+		for (size_t offset = 0; offset < line.size(); offset += maxLineChunk) {
+			const std::string chunk = line.substr(offset, maxLineChunk);
+			NXRP_PrintConsole(cl, "%s", chunk.c_str());
+		}
+		if (line.empty()) {
+			NXRP_PrintConsole(cl, " ");
+		}
+		if (end == std::string::npos) break;
+		start = end + 1;
+	}
+}
+
+static bool NXRP_TestReadFile(const char* filename, std::string& text) {
+	fileHandle_t handle = 0;
+	const int length = FS_FOpenFileRead(filename, &handle, qfalse);
+	if (length < 0 || !handle) return false;
+	if (length == 0) {
+		FS_FCloseFile(handle);
+		text.clear();
+		return true;
+	}
+
+	text.resize((size_t)length);
+	const int bytesRead = FS_Read(&text[0], length, handle);
+	FS_FCloseFile(handle);
+	if (bytesRead != length) {
+		text.resize(bytesRead > 0 ? (size_t)bytesRead : 0);
+		return false;
+	}
+	return true;
+}
+
+static void NXRP_TestPrintFile(client_t* cl, const char* filename) {
+	std::string text;
+	if (!NXRP_TestReadFile(filename, text)) {
+		NXRP_PrintConsole(cl, "Failed to read %s", filename);
+		return;
+	}
+	NXRP_PrintConsole(cl, "--- %s ---", filename);
+	if (text.empty()) {
+		NXRP_PrintConsole(cl, "<empty>");
+		return;
+	}
+	NXRP_TestPrintText(cl, text);
+}
+
+static void NXRP_TestPrintFileList(client_t* cl, const char* directory, const char* extension) {
+	char fileList[8192] = {0};
+	const int fileCount = FS_GetFileList(directory, extension, fileList, sizeof(fileList));
+	if (fileCount <= 0) {
+		NXRP_PrintConsole(cl, "No %s files found in %s", extension, directory);
+		return;
+	}
+
+	char* entry = fileList;
+	int printed = 0;
+	for (int i = 0; i < fileCount && *entry; ++i) {
+		char filename[MAX_QPATH];
+		Com_sprintf(filename, sizeof(filename), "%s/%s", directory, entry);
+		NXRP_TestPrintFile(cl, filename);
+		entry += strlen(entry) + 1;
+		++printed;
+	}
+	if (!printed) NXRP_PrintConsole(cl, "No %s files found in %s", extension, directory);
+}
+
+static void NXRP_TestPrintClassFlags(client_t* cl) {
+	static const char* flagInfo[] = {
+		"CFL_MORESABERDMG - class deals more saber damage",
+		"CFL_STRONGAGAINSTPHYSICAL - class is strong against physical attacks",
+		"CFL_FASTFORCEREGEN - class regenerates Force faster",
+		"CFL_STATVIEWER - class can use the stat viewer",
+		"CFL_HEAVYMELEE - class has heavy melee behavior",
+		"CFL_SINGLE_ROCKET - class has one rocket for the rocket launcher",
+		"CFL_CUSTOMSKEL - class uses a custom skeleton",
+		"CFL_EXTRA_AMMO - class receives extra ammunition"
+	};
+	NXRP_PrintConsole(cl, "Known Siege class flags:");
+	for (size_t i = 0; i < sizeof(flagInfo) / sizeof(flagInfo[0]); ++i) {
+		NXRP_PrintConsole(cl, "  %s", flagInfo[i]);
+	}
+
+	char fileList[8192] = {0};
+	const int fileCount = FS_GetFileList("ext_data/Siege/Classes", ".scl", fileList, sizeof(fileList));
+	if (fileCount <= 0) {
+		NXRP_PrintConsole(cl, "No .scl class files found to inspect flags");
+		return;
+	}
+	char* entry = fileList;
+	for (int i = 0; i < fileCount && *entry; ++i) {
+		char filename[MAX_QPATH];
+		Com_sprintf(filename, sizeof(filename), "ext_data/Siege/Classes/%s", entry);
+		std::string text;
+		if (!NXRP_TestReadFile(filename, text)) {
+			NXRP_PrintConsole(cl, "Failed to read %s", filename);
+		} else {
+			std::string className;
+			std::string flags;
+			NXRP_FindClassFileValue(text, "", "name", className);
+			const bool hasFlags = NXRP_FindClassFileValue(text, "", "classflags", flags);
+			NXRP_PrintConsole(cl, "%s (%s): %s", entry, className.empty() ? "unnamed class" : className.c_str(),
+				hasFlags ? flags.c_str() : "<none>");
+		}
+		entry += strlen(entry) + 1;
+	}
+}
+
 static qboolean NXRP_DumpMB2Client(client_t* cl, playerState_t* ps) {
 	std::string directory;
 	if (!NXRP_GetFolderPath("nxrp_accounts", directory)) {
@@ -522,6 +638,40 @@ qboolean NXRP_cmd_check( client_t *cl, const char *chatCursor ) {
 		}
 	}
 
+	return qtrue;
+}
+
+qboolean NXRP_cmd_test(client_t* cl, const char* chatCursor) {
+	char command[32] = {0};
+	char section[32] = {0};
+	if (!chatCursor || sscanf(chatCursor, "%31s %31s", command, section) < 1 ||
+		(Q_stricmp(command, "test") && Q_stricmp(command, "!test"))) {
+		NXRP_PrintConsole(cl, "Usage: !test <scl|flags|team|mapsiege>");
+		return qtrue;
+	}
+	if (!section[0]) {
+		NXRP_PrintConsole(cl, "Usage: !test <scl|flags|team|mapsiege>");
+		return qtrue;
+	}
+
+	if (!Q_stricmp(section, "scl")) {
+		NXRP_TestPrintFileList(cl, "ext_data/Siege/Classes", ".scl");
+	} else if (!Q_stricmp(section, "flags")) {
+		NXRP_TestPrintClassFlags(cl);
+	} else if (!Q_stricmp(section, "team")) {
+		NXRP_TestPrintFileList(cl, "ext_data/Siege/Teams", ".team");
+	} else if (!Q_stricmp(section, "mapsiege")) {
+		if (!sv_mapname || !sv_mapname->string[0]) {
+			NXRP_PrintConsole(cl, "Current map name is unavailable");
+		} else {
+			char filename[MAX_QPATH];
+			Com_sprintf(filename, sizeof(filename), "maps/%s.siege", sv_mapname->string);
+			NXRP_TestPrintFile(cl, filename);
+		}
+	} else {
+		NXRP_PrintConsole(cl, "Unknown test section: %s", section);
+		NXRP_PrintConsole(cl, "Usage: !test <scl|flags|team|mapsiege>");
+	}
 	return qtrue;
 }
 
